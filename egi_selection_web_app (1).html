@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>EGI NAVI - 海と空の画像解析＆釣果DB</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter & Noto Sans JP -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .tap-active:active {
+            transform: scale(0.97);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col select-none">
+
+    <!-- ヘッダー -->
+    <header class="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-3 sticky top-0 z-30 shadow-lg">
+        <div class="max-w-md mx-auto flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-md shadow-cyan-500/20">
+                    <i class="fa-solid fa-compass text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-black tracking-tight text-cyan-400 leading-none">EGI NAVI</h1>
+                    <p class="text-[11px] text-slate-400 mt-0.5">空・海画像解析 ＆ 釣果データベース</p>
+                </div>
+            </div>
+            <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800/80">
+                PRECISION V2
+            </span>
+        </div>
+    </header>
+
+    <!-- ナビゲーションタブ -->
+    <nav class="bg-slate-900 border-b border-slate-800 sticky top-[61px] z-20">
+        <div class="max-w-md mx-auto grid grid-cols-2 p-1.5 gap-1.5">
+            <button type="button" id="tabBtnAnalyze" class="tab-btn py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-cyan-500 text-slate-950 shadow transition">
+                <i class="fa-solid fa-camera-retro"></i> エギ状況判定
+            </button>
+            <button type="button" id="tabBtnDatabase" class="tab-btn py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-slate-800/60 text-slate-400 hover:text-slate-200 transition">
+                <i class="fa-solid fa-database"></i> 釣果データベース
+                <span id="dbCountBadge" class="ml-0.5 bg-slate-950 text-cyan-400 text-[10px] px-1.5 py-0.2 rounded-full border border-slate-700">0</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- メインコンテンツエリア -->
+    <main class="flex-1 max-w-md w-full mx-auto p-4 pb-16">
+
+        <!-- ==========================================
+             VIEW 1: エギ状況判定タブ
+             ========================================== -->
+        <div id="viewAnalyze" class="space-y-4">
+
+            <!-- STEP 1: 写真撮影・読み込み（メイン機能） -->
+            <section class="bg-slate-900 rounded-2xl p-4 shadow-xl border border-slate-800">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-black text-slate-100 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-full bg-cyan-500 text-slate-950 text-xs font-black inline-flex items-center justify-center">1</span>
+                        海と空の写真を読み込む
+                    </h2>
+                    <span class="text-[10px] font-bold text-cyan-400 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-800/60">
+                        水平線・時刻連動解析
+                    </span>
+                </div>
+
+                <!-- アップロード＆カメラ起動ボックス -->
+                <div class="relative border-2 border-dashed border-cyan-500/50 hover:border-cyan-400 rounded-2xl p-4 text-center transition bg-slate-950/80 cursor-pointer">
+                    <input type="file" id="imageInput" accept="image/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+
+                    <div id="uploadPlaceholder" class="py-4 space-y-2">
+                        <div class="w-14 h-14 rounded-full bg-cyan-500/10 border border-cyan-500/40 mx-auto flex items-center justify-center text-cyan-400 text-2xl shadow-inner">
+                            <i class="fa-solid fa-camera"></i>
+                        </div>
+                        <p class="text-sm font-black text-white">タップして海と空の写真を読み込む</p>
+                        <p class="text-[11px] text-cyan-300 font-medium">※水平線位置・撮影時刻・空の雲量・海面色相を精密スキャンします</p>
+                    </div>
+
+                    <div id="previewWrapper" class="hidden space-y-2.5">
+                        <div class="relative inline-block w-full overflow-hidden rounded-xl">
+                            <img id="imagePreview" class="max-h-56 w-full mx-auto rounded-xl object-cover shadow-lg border border-slate-700" alt="海と空のプレビュー">
+                            <!-- 検出された水平線ライン -->
+                            <div id="horizonGuideLine" class="absolute inset-x-0 border-t-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] pointer-events-none flex justify-between items-center px-2" style="top: 40%;">
+                                <span class="text-[9px] font-black bg-amber-500 text-slate-950 px-1.5 py-0.2 rounded -mt-4 shadow">検出水平線</span>
+                            </div>
+                        </div>
+                        <p id="scanStatusLabel" class="text-xs font-bold text-emerald-400 flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-circle-check"></i> 高精度スキャン完了（タップで別の写真を再解析）
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 解析結果の視覚＆数値インジケーター -->
+                <div id="visionResultBar" class="hidden mt-3 p-3 bg-slate-950 rounded-xl border border-cyan-500/40 space-y-2.5">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                        <span class="text-[11px] font-black text-cyan-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-microchip"></i> 精密環境スキャン結果
+                        </span>
+                        <span id="detectedTimeBadge" class="text-[10px] text-amber-300 bg-amber-950/60 border border-amber-700/50 px-2 py-0.5 rounded font-mono">
+                            時刻: --:--
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5 text-[11px]">
+                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 flex items-center gap-2.5">
+                            <div id="skyColorSwatch" class="w-8 h-8 rounded-lg border border-white/20 shrink-0 shadow-inner" style="background-color: #38bdf8;"></div>
+                            <div class="min-w-0">
+                                <span class="text-slate-400 text-[10px] block">天候・時間帯</span>
+                                <strong id="detectedSkyText" class="text-amber-300 font-bold text-xs block truncate">--</strong>
+                                <span id="skyMetricsText" class="text-[9px] text-slate-400 font-mono block">--</span>
+                            </div>
+                        </div>
+                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 flex items-center gap-2.5">
+                            <div id="seaColorSwatch" class="w-8 h-8 rounded-lg border border-white/20 shrink-0 shadow-inner" style="background-color: #0284c7;"></div>
+                            <div class="min-w-0">
+                                <span class="text-slate-400 text-[10px] block">海の澄度・水質</span>
+                                <strong id="detectedSeaText" class="text-cyan-300 font-bold text-xs block truncate">--</strong>
+                                <span id="seaMetricsText" class="text-[9px] text-slate-400 font-mono block">--</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 非海域画像（海ではない写真）の警告アラートカード -->
+            <section id="nonSeaAlertCard" class="hidden bg-rose-950/90 border-2 border-rose-500 rounded-2xl p-4 shadow-2xl space-y-3">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/50 flex items-center justify-center text-rose-400 shrink-0 text-lg">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <h3 class="text-sm font-black text-rose-300">海・水辺の写真ではない可能性があります</h3>
+                        <p id="nonSeaReasonText" class="text-xs text-rose-100 leading-relaxed">
+                            解析の結果、海面や水辺の特徴が検出されませんでした。
+                        </p>
+                    </div>
+                </div>
+                <div class="bg-slate-950/80 p-3 rounded-xl border border-rose-800/60 text-[11px] text-slate-300 space-y-1">
+                    <p class="font-bold text-rose-300">💡 正しく判定するためのコツ：</p>
+                    <ul class="list-disc list-inside space-y-0.5 text-slate-400">
+                        <li>画面の下半分に「海面（水面）」が写るように撮影する</li>
+                        <li>室内・地面・食べ物・人物などの写真は判定できません</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- STEP 2: 判定結果表示カード -->
+            <section id="resultSection" class="hidden bg-slate-900 border-2 border-cyan-500 rounded-2xl p-4 shadow-2xl space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                    <h3 class="text-sm font-black text-cyan-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-award text-amber-400"></i> 精密解析による推奨エギ
+                    </h3>
+                    <span id="resultSummaryBadge" class="text-[10px] font-bold bg-cyan-950 text-cyan-300 px-2.5 py-1 rounded-full border border-cyan-700">
+                        判定完了
+                    </span>
+                </div>
+
+                <!-- 4項目グリッド -->
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <span class="text-[10px] text-slate-400 block mb-0.5">推奨カラー</span>
+                        <strong id="outColor" class="text-sm font-black text-white leading-snug block">--</strong>
+                    </div>
+                    <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <span class="text-[10px] text-slate-400 block mb-0.5">下地テープ</span>
+                        <strong id="outTape" class="text-sm font-black text-cyan-300 leading-snug block">--</strong>
+                    </div>
+                    <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <span class="text-[10px] text-slate-400 block mb-0.5">サイズ・タイプ</span>
+                        <strong id="outSize" class="text-sm font-bold text-slate-100 leading-snug block">--</strong>
+                    </div>
+                    <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <span class="text-[10px] text-slate-400 block mb-0.5">アピール度</span>
+                        <strong id="outAppeal" class="text-sm font-bold text-amber-300 leading-snug block">--</strong>
+                    </div>
+                </div>
+
+                <!-- アドバイス -->
+                <div class="bg-cyan-950/40 border border-cyan-800/60 p-3.5 rounded-xl space-y-1">
+                    <span class="text-xs font-bold text-cyan-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-lightbulb"></i> 環境データに基づく攻略アドバイス
+                    </span>
+                    <p id="outAdvice" class="text-xs text-slate-200 leading-relaxed"></p>
+                </div>
+
+                <!-- 釣果記録へのショートカット -->
+                <div class="pt-1">
+                    <button type="button" id="btnGoRecord" class="tap-active w-full py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg">
+                        <i class="fa-solid fa-pen-to-square"></i> この判定結果で釣果をデータベースに記録する
+                    </button>
+                </div>
+            </section>
+
+            <!-- STEP 3: 水深・手動微調整 -->
+            <section class="bg-slate-900/80 rounded-2xl p-4 shadow-lg border border-slate-800/80 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-bold text-slate-300 flex items-center gap-2">
+                        <i class="fa-solid fa-sliders text-cyan-400"></i> 条件の微調整（変更すると即座に再判定）
+                    </h2>
+                    <span id="autoBadge" class="hidden text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-bold">
+                        精密解析連動中
+                    </span>
+                </div>
+
+                <!-- 狙う水深 -->
+                <div>
+                    <label for="depthSelect" class="block text-[11px] font-semibold text-slate-400 mb-1">
+                        狙う水深レンジ
+                    </label>
+                    <select id="depthSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-cyan-400">
+                        <option value="shallow">🏖️ シャロー（浅場: 0〜3m）</option>
+                        <option value="mid" selected>⚓ 通常レンジ（中層〜ボトム: 3〜10m）</option>
+                        <option value="deep">🕳️ ディープ（深場・急流: 10m以上）</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label for="weatherSelect" class="block text-[11px] font-semibold text-slate-400 mb-1">
+                            天候・時間帯（自動反映）
+                        </label>
+                        <select id="weatherSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-cyan-400">
+                            <option value="clear_day">☀️ 快晴・日中</option>
+                            <option value="cloudy_day">☁️ 曇天・ローライト</option>
+                            <option value="sunrise">🌅 朝マズメ・夕マズメ</option>
+                            <option value="night">🌙 夜間・暗所</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="waterSelect" class="block text-[11px] font-semibold text-slate-400 mb-1">
+                            海の澄度・水質（自動反映）
+                        </label>
+                        <select id="waterSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-cyan-400">
+                            <option value="clear">💎 澄み潮（クリア）</option>
+                            <option value="sasa">🌿 笹濁り（やや濁り）</option>
+                            <option value="turbid">🌊 濁り潮（マッディ）</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="button" id="btnRunRecommend" class="tap-active w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-rotate"></i> 現在の条件で再判定する
+                </button>
+            </section>
+        </div>
+
+        <!-- ==========================================
+             VIEW 2: 釣果データベースタブ
+             ========================================== -->
+        <div id="viewDatabase" class="hidden space-y-4">
+
+            <!-- 新規釣果登録フォーム -->
+            <section class="bg-slate-900 rounded-2xl p-4 shadow-xl border border-slate-800 space-y-3.5">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                    <h2 class="text-sm font-black text-cyan-400 flex items-center gap-2">
+                        <i class="fa-solid fa-plus-circle"></i> 釣果データを新規登録
+                    </h2>
+                    <span class="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
+                        <i class="fa-solid fa-shield-halved"></i> 二重永続保存対応
+                    </span>
+                </div>
+
+                <form id="catchRecordForm" class="space-y-3">
+                    <div>
+                        <label for="inputSpot" class="block text-xs font-semibold text-slate-300 mb-1">
+                            📍 どこで（場所・ポイント名）
+                        </label>
+                        <input type="text" id="inputSpot" placeholder="例: 野母崎漁港 外波止" required
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label for="inputSquidSize" class="block text-xs font-semibold text-slate-300 mb-1">
+                                🦑 どのサイズが（胴長cm）
+                            </label>
+                            <input type="number" id="inputSquidSize" placeholder="例: 24" min="5" max="70" step="0.5" required
+                                class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400">
+                        </div>
+
+                        <div>
+                            <label for="inputTide" class="block text-xs font-semibold text-slate-300 mb-1">
+                                🌊 どの潮か（潮回り）
+                            </label>
+                            <select id="inputTide" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-sm text-white focus:outline-none focus:border-cyan-400">
+                                <option value="大潮">大潮</option>
+                                <option value="中潮" selected>中潮</option>
+                                <option value="小潮">小潮</option>
+                                <option value="長潮">長潮</option>
+                                <option value="若潮">若潮</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="inputUsedEgi" class="block text-xs font-semibold text-slate-400 mb-1">
+                            🎣 ヒットエギ・状況メモ（自動連携）
+                        </label>
+                        <input type="text" id="inputUsedEgi" placeholder="例: ピンク / 金テープ 3.5号"
+                            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-cyan-300 placeholder-slate-600 focus:outline-none focus:border-cyan-400">
+                    </div>
+
+                    <button type="submit" class="tap-active w-full py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-floppy-disk"></i> データベースに保存する
+                    </button>
+                </form>
+
+                <div id="saveToast" class="hidden p-2.5 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-xs font-bold text-center">
+                    <i class="fa-solid fa-circle-check"></i> 釣果データを記録しました！
+                </div>
+            </section>
+
+            <!-- 釣果データベース一覧 -->
+            <section class="bg-slate-900 rounded-2xl p-4 shadow-xl border border-slate-800 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                    <h2 class="text-sm font-black text-slate-100 flex items-center gap-2">
+                        <i class="fa-solid fa-list-ul text-cyan-400"></i> 記録一覧（どこで・サイズ・潮）
+                    </h2>
+                    <span id="totalRecordLabel" class="text-[11px] font-bold text-cyan-400">全 0 件</span>
+                </div>
+
+                <div id="catchListContainer" class="space-y-2.5"></div>
+            </section>
+
+            <!-- データバックアップ・復元セクション -->
+            <section class="bg-slate-900 rounded-2xl p-4 shadow-xl border border-slate-800 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                    <h3 class="text-xs font-black text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-cloud-arrow-up text-cyan-400"></i> データバックアップ・復元
+                    </h3>
+                    <span class="text-[10px] text-slate-500">JSONテキスト形式</span>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed">
+                    端末のキャッシュ消去や別ブラウザへの引き継ぎ時に備え、全記録をクリップボードにコピー・復元できます。
+                </p>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" id="btnExportBackup" class="tap-active py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 font-bold text-xs flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-copy"></i> データをコピー
+                    </button>
+                    <button type="button" id="btnToggleRestore" class="tap-active py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-file-import"></i> 復元パネルを開く
+                    </button>
+                </div>
+
+                <div id="restorePanel" class="hidden pt-2 space-y-2 border-t border-slate-800">
+                    <textarea id="restoreTextarea" rows="3" placeholder="コピーしたバックアップデータ（JSON）をここに貼り付けてください..."
+                        class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-[11px] text-slate-200 placeholder-slate-600 focus:outline-none focus:border-cyan-400"></textarea>
+                    <button type="button" id="btnExecuteRestore" class="tap-active w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-rotate-left"></i> 貼り付けたデータで復元する
+                    </button>
+                </div>
+
+                <div id="backupStatusMsg" class="hidden p-2 rounded-xl bg-slate-950 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold text-center"></div>
+            </section>
+
+        </div>
+
+    </main>
+
+    <!-- 非表示Canvas（画像解析用） -->
+    <canvas id="workCanvas" class="hidden"></canvas>
+
+    <script>
+        // ==========================================
+        // 1. 永続化ストレージ管理（IndexedDB + localStorage 二重保存）
+        // ==========================================
+        const STORAGE_KEY = 'egi_navi_catch_db_v1';
+        const DB_NAME = 'EgiNaviPersistentDB';
+        const STORE_NAME = 'catch_records';
+        let catchDatabase = [];
+        let currentRecommendationText = '';
+
+        function openIndexedDB() {
+            return new Promise((resolve) => {
+                if (!window.indexedDB) {
+                    resolve(null);
+                    return;
+                }
+                const request = indexedDB.open(DB_NAME, 1);
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                    }
+                };
+                request.onsuccess = (event) => resolve(event.target.result);
+                request.onerror = () => resolve(null);
+            });
+        }
+
+        async function loadFromIndexedDB() {
+            const db = await openIndexedDB();
+            if (!db) return null;
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const store = tx.objectStore(STORE_NAME);
+                    const req = store.getAll();
+                    req.onsuccess = () => {
+                        const items = req.result || [];
+                        items.sort((a, b) => b.id - a.id);
+                        resolve(items);
+                    };
+                    req.onerror = () => resolve(null);
+                } catch (e) {
+                    resolve(null);
+                }
+            });
+        }
+
+        async function saveToIndexedDB(records) {
+            const db = await openIndexedDB();
+            if (!db) return;
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(STORE_NAME);
+                    store.clear();
+                    records.forEach(item => store.put(item));
+                    tx.oncomplete = () => resolve(true);
+                    tx.onerror = () => resolve(false);
+                } catch (e) {
+                    resolve(false);
+                }
+            });
+        }
+
+        async function initializePersistentStorage() {
+            let loaded = await loadFromIndexedDB();
+            if (!loaded || loaded.length === 0) {
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed)) {
+                            loaded = parsed;
+                        }
+                    }
+                } catch (e) {
+                    console.warn('localStorage読み込みエラー:', e);
+                }
+            }
+            catchDatabase = Array.isArray(loaded) ? loaded : [];
+            renderDatabaseList();
+        }
+
+        // ==========================================
+        // 2. タブ切り替え制御
+        // ==========================================
+        const tabBtnAnalyze = document.getElementById('tabBtnAnalyze');
+        const tabBtnDatabase = document.getElementById('tabBtnDatabase');
+        const viewAnalyze = document.getElementById('viewAnalyze');
+        const viewDatabase = document.getElementById('viewDatabase');
+
+        function switchTab(target) {
+            if (target === 'analyze') {
+                viewAnalyze.classList.remove('hidden');
+                viewDatabase.classList.add('hidden');
+                tabBtnAnalyze.className = 'tab-btn py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-cyan-500 text-slate-950 shadow transition';
+                tabBtnDatabase.className = 'tab-btn py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-slate-800/60 text-slate-400 hover:text-slate-200 transition';
+            } else {
+                viewAnalyze.classList.add('hidden');
+                viewDatabase.classList.remove('hidden');
+                tabBtnDatabase.className = 'tab-btn py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-cyan-500 text-slate-950 shadow transition';
+                tabBtnAnalyze.className = 'tab-btn py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-slate-800/60 text-slate-400 hover:text-slate-200 transition';
+                renderDatabaseList();
+            }
+        }
+
+        tabBtnAnalyze.addEventListener('click', () => switchTab('analyze'));
+        tabBtnDatabase.addEventListener('click', () => switchTab('database'));
+
+        // ==========================================
+        // 3. 高精度画像解析エンジン（水平線自動検出・Exif/実時刻・雲量分散・HSV海面澄度）
+        // ==========================================
+        const imageInput = document.getElementById('imageInput');
+        const uploadPlaceholder = document.getElementById('uploadPlaceholder');
+        const previewWrapper = document.getElementById('previewWrapper');
+        const imagePreview = document.getElementById('imagePreview');
+        const horizonGuideLine = document.getElementById('horizonGuideLine');
+        const visionResultBar = document.getElementById('visionResultBar');
+        const detectedTimeBadge = document.getElementById('detectedTimeBadge');
+        const detectedSkyText = document.getElementById('detectedSkyText');
+        const detectedSeaText = document.getElementById('detectedSeaText');
+        const skyColorSwatch = document.getElementById('skyColorSwatch');
+        const seaColorSwatch = document.getElementById('seaColorSwatch');
+        const skyMetricsText = document.getElementById('skyMetricsText');
+        const seaMetricsText = document.getElementById('seaMetricsText');
+        const autoBadge = document.getElementById('autoBadge');
+        const nonSeaAlertCard = document.getElementById('nonSeaAlertCard');
+        const nonSeaReasonText = document.getElementById('nonSeaReasonText');
+        const scanStatusLabel = document.getElementById('scanStatusLabel');
+        const weatherSelect = document.getElementById('weatherSelect');
+        const waterSelect = document.getElementById('waterSelect');
+        const depthSelect = document.getElementById('depthSelect');
+
+        let lastScanMetrics = null;
+
+        // RGBからHSV（色相0-360, 彩度0-100, 明度0-100）へ変換
+        function rgbToHsv(r, g, b) {
+            const rNorm = r / 255;
+            const gNorm = g / 255;
+            const bNorm = b / 255;
+            const max = Math.max(rNorm, gNorm, bNorm);
+            const min = Math.min(rNorm, gNorm, bNorm);
+            const diff = max - min;
+
+            let h = 0;
+            if (diff !== 0) {
+                if (max === rNorm) {
+                    h = 60 * (((gNorm - bNorm) / diff) % 6);
+                } else if (max === gNorm) {
+                    h = 60 * ((bNorm - rNorm) / diff + 2);
+                } else {
+                    h = 60 * ((rNorm - gNorm) / diff + 4);
+                }
+            }
+            if (h < 0) h += 360;
+            const s = max === 0 ? 0 : (diff / max) * 100;
+            const v = max * 100;
+            return { h, s, v };
+        }
+
+        // 画像ファイルの撮影日時（ExifまたはlastModified）を取得
+        function extractPhotoTimestamp(file, arrayBuffer) {
+            try {
+                const view = new DataView(arrayBuffer);
+                if (view.getUint16(0, false) === 0xFFD8) {
+                    let offset = 2;
+                    const length = view.byteLength;
+                    while (offset < length) {
+                        if (view.getUint16(offset + 2, false) <= 8) break;
+                        const marker = view.getUint16(offset, false);
+                        offset += 2;
+                        if (marker === 0xFFE1) {
+                            // Exif ASCII文字列から "YYYY:MM:DD HH:MM:SS" を探索
+                            const segmentEnd = Math.min(offset + view.getUint16(offset, false), length);
+                            let asciiStr = '';
+                            for (let i = offset; i < segmentEnd; i++) {
+                                const code = view.getUint8(i);
+                                if (code >= 32 && code <= 126) {
+                                    asciiStr += String.fromCharCode(code);
+                                }
+                            }
+                            const match = asciiStr.match(/(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+                            if (match) {
+                                return {
+                                    hour: parseInt(match[4], 10),
+                                    minute: parseInt(match[5], 10),
+                                    source: 'Exif撮影時刻'
+                                };
+                            }
+                            break;
+                        } else if ((marker & 0xFF00) !== 0xFF00) {
+                            break;
+                        } else {
+                            offset += view.getUint16(offset, false);
+                        }
+                    }
+                }
+            } catch (e) {
+                // Exif解析失敗時はフォールバック
+            }
+
+            const fallbackDate = file.lastModified ? new Date(file.lastModified) : new Date();
+            return {
+                hour: fallbackDate.getHours(),
+                minute: fallbackDate.getMinutes(),
+                source: 'ファイル時刻'
+            };
+        }
+
+        // 水平線（空と海の境界Y座標: 20%〜65%の範囲で色差が最大の行）を自動検出
+        function detectHorizonRow(fullData, width, height) {
+            const rowAvg = [];
+            for (let y = 0; y < height; y++) {
+                let r = 0, g = 0, b = 0;
+                for (let x = 0; x < width; x++) {
+                    const idx = (y * width + x) * 4;
+                    r += fullData[idx];
+                    g += fullData[idx + 1];
+                    b += fullData[idx + 2];
+                }
+                rowAvg.push({ r: r / width, g: g / width, b: b / width });
+            }
+
+            let bestY = Math.floor(height * 0.42);
+            let maxGradient = -1;
+            const startY = Math.floor(height * 0.18);
+            const endY = Math.floor(height * 0.68);
+
+            for (let y = startY; y <= endY; y++) {
+                const upper = rowAvg[Math.max(0, y - 3)];
+                const lower = rowAvg[Math.min(height - 1, y + 3)];
+                const diffR = Math.abs(upper.r - lower.r);
+                const diffG = Math.abs(upper.g - lower.g);
+                const diffB = Math.abs(upper.b - lower.b);
+                // 水平線は特に赤・青のコントラスト変化が大きい
+                const gradient = diffR * 1.1 + diffG * 0.8 + diffB * 1.2;
+                if (gradient > maxGradient) {
+                    maxGradient = gradient;
+                    bestY = y;
+                }
+            }
+            return bestY;
+        }
+
+        // 海・水辺の画像かどうかを精密判定
+        function evaluateIfSeaScene(seaData, avgSR, avgSG, avgSB, skyBrightness, avgMR, avgMG, avgMB, seaBrightness) {
+            let waterLikePixels = 0;
+            let warmNonSeaPixels = 0;
+            let edgeDiffSum = 0;
+            const totalPixels = seaData.length / 4;
+            const width = 120;
+
+            for (let i = 0; i < seaData.length; i += 4) {
+                const r = seaData[i];
+                const g = seaData[i + 1];
+                const b = seaData[i + 2];
+                const hsv = rgbToHsv(r, g, b);
+
+                // 海・水辺の色相範囲（シアン〜ブルー: 155°〜245°、または笹濁りグリーン: 85°〜155°）
+                const isWaterHue = (hsv.h >= 150 && hsv.h <= 250 && hsv.s >= 8) ||
+                                   (hsv.h >= 80 && hsv.h < 150 && hsv.s >= 10 && b >= r - 15);
+                // 夜間や曇天の暗い水面（低彩度・低明度だが青緑成分が残る）
+                const isDarkWater = (hsv.v < 35 && b >= r - 5 && g >= r - 5);
+
+                if (isWaterHue || isDarkWater) {
+                    waterLikePixels++;
+                }
+
+                // 室内・肌色・食べ物・アスファルト茶系などの暖色判定
+                if ((hsv.h < 55 || hsv.h > 320) && hsv.s > 22 && hsv.v > 20) {
+                    warmNonSeaPixels++;
+                }
+
+                if ((i / 4) % width < width - 1) {
+                    edgeDiffSum += Math.abs(r - seaData[i + 4]) + Math.abs(g - seaData[i + 5]) + Math.abs(b - seaData[i + 6]);
+                }
+            }
+
+            const waterRatio = waterLikePixels / totalPixels;
+            const warmRatio = warmNonSeaPixels / totalPixels;
+            const avgEdgeNoise = edgeDiffSum / totalPixels;
+
+            const skySat = Math.max(avgSR, avgSG, avgSB) - Math.min(avgSR, avgSG, avgSB);
+            const seaSat = Math.max(avgMR, avgMG, avgMB) - Math.min(avgMR, avgMG, avgMB);
+            if (skyBrightness > 220 && seaBrightness > 215 && skySat < 15 && seaSat < 15) {
+                return {
+                    isSea: false,
+                    reason: '画面全体が白く無彩色な画像（書類・壁・天井など）として検出されました。海と空の写真を読み込んでください。'
+                };
+            }
+
+            if (warmRatio > 0.34 && waterRatio < 0.16) {
+                return {
+                    isSea: false,
+                    reason: '暖色系（室内・人物・食べ物・地面など）の色彩が多く検出されたため、海ではない写真と判定しました。'
+                };
+            }
+
+            if (seaBrightness > 65 && waterRatio < 0.10) {
+                return {
+                    isSea: false,
+                    reason: '海面特有の青〜緑系の水色成分が見つかりませんでした（アスファルトや室内の可能性があります）。'
+                };
+            }
+
+            if (avgEdgeNoise > 98 && waterRatio < 0.14) {
+                return {
+                    isSea: false,
+                    reason: '人工物や文字・細かい模様が多く検出されました。海面が写った風景写真を選択してください。'
+                };
+            }
+
+            return { isSea: true, reason: '' };
+        }
+
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // Exif撮影時刻解析用にArrayBufferも並行読み込み
+            const bufferReader = new FileReader();
+            bufferReader.onload = (bufEvent) => {
+                const timeInfo = extractPhotoTimestamp(file, bufEvent.target.result);
+
+                const dataUrlReader = new FileReader();
+                dataUrlReader.onload = (event) => {
+                    imagePreview.src = event.target.result;
+                    uploadPlaceholder.classList.add('hidden');
+                    previewWrapper.classList.remove('hidden');
+
+                    const img = new Image();
+                    img.onload = () => {
+                        try {
+                            const canvas = document.getElementById('workCanvas');
+                            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                            const w = 120;
+                            const h = 120;
+                            canvas.width = w;
+                            canvas.height = h;
+                            ctx.drawImage(img, 0, 0, w, h);
+
+                            const fullImgData = ctx.getImageData(0, 0, w, h).data;
+
+                            // 1. 水平線位置の自動検出
+                            const horizonY = detectHorizonRow(fullImgData, w, h);
+                            const horizonPercent = Math.round((horizonY / h) * 100);
+                            horizonGuideLine.style.top = `${horizonPercent}%`;
+
+                            // 2. 空エリア（上端〜水平線少し上まで）の精密解析
+                            const skyEndY = Math.max(10, horizonY - 2);
+                            const skyData = ctx.getImageData(0, 0, w, skyEndY).data;
+                            let sR = 0, sG = 0, sB = 0;
+                            let blueSkyPixels = 0;
+                            let orangeSunsetPixels = 0;
+                            const skyLums = [];
+
+                            for (let i = 0; i < skyData.length; i += 4) {
+                                const r = skyData[i], g = skyData[i + 1], b = skyData[i + 2];
+                                sR += r; sG += g; sB += b;
+                                const lum = r * 0.299 + g * 0.587 + b * 0.114;
+                                skyLums.push(lum);
+                                const hsv = rgbToHsv(r, g, b);
+                                // 青空ピクセル（色相185°〜235°、彩度18%以上）
+                                if (hsv.h >= 185 && hsv.h <= 238 && hsv.s >= 18 && hsv.v >= 35) {
+                                    blueSkyPixels++;
+                                }
+                                // 朝焼け・夕焼けピクセル（色相0°〜48°または330°〜360°、彩度20%以上）
+                                if ((hsv.h <= 48 || hsv.h >= 330) && hsv.s >= 20) {
+                                    orangeSunsetPixels++;
+                                }
+                            }
+                            const sCount = skyData.length / 4;
+                            const avgSR = Math.round(sR / sCount);
+                            const avgSG = Math.round(sG / sCount);
+                            const avgSB = Math.round(sB / sCount);
+                            const skyBrightness = Math.round(skyLums.reduce((a, b) => a + b, 0) / sCount);
+                            const blueSkyRatio = Math.round((blueSkyPixels / sCount) * 100);
+                            const sunsetRatio = Math.round((orangeSunsetPixels / sCount) * 100);
+
+                            // 空の輝度標準偏差（雲のムラ・コントラスト）
+                            const skyVariance = skyLums.reduce((acc, v) => acc + Math.pow(v - skyBrightness, 2), 0) / sCount;
+                            const skyStdDev = Math.round(Math.sqrt(skyVariance));
+
+                            // 3. 海エリア（水平線少し下〜下端まで）の精密解析
+                            const seaStartY = Math.min(h - 15, horizonY + 3);
+                            const seaData = ctx.getImageData(0, seaStartY, w, h - seaStartY).data;
+                            let mR = 0, mG = 0, mB = 0;
+                            let clearBluePixels = 0;
+                            let sasaGreenPixels = 0;
+                            let muddyPixels = 0;
+                            let totalSeaSat = 0;
+
+                            for (let i = 0; i < seaData.length; i += 4) {
+                                const r = seaData[i], g = seaData[i + 1], b = seaData[i + 2];
+                                mR += r; mG += g; mB += b;
+                                const hsv = rgbToHsv(r, g, b);
+                                totalSeaSat += hsv.s;
+
+                                // 澄み潮（深い青〜コバルトブルー: 色相185°〜245°）
+                                if (hsv.h >= 185 && hsv.h <= 245 && hsv.s >= 14) {
+                                    clearBluePixels++;
+                                }
+                                // 笹濁り（エメラルドグリーン〜青緑: 色相140°〜185°）
+                                else if (hsv.h >= 135 && hsv.h < 185 && hsv.s >= 12) {
+                                    sasaGreenPixels++;
+                                }
+                                // 濁り潮（黄緑〜茶褐色: 色相35°〜135°）
+                                else if (hsv.h >= 35 && hsv.h < 135 && hsv.s >= 10) {
+                                    muddyPixels++;
+                                }
+                            }
+                            const mCount = seaData.length / 4;
+                            const avgMR = Math.round(mR / mCount);
+                            const avgMG = Math.round(mG / mCount);
+                            const avgMB = Math.round(mB / mCount);
+                            const seaBrightness = Math.round(avgMR * 0.299 + avgMG * 0.587 + avgMB * 0.114);
+                            const avgSeaSat = Math.round(totalSeaSat / mCount);
+
+                            // 海以外チェック
+                            const seaCheck = evaluateIfSeaScene(
+                                seaData, avgSR, avgSG, avgSB, skyBrightness,
+                                avgMR, avgMG, avgMB, seaBrightness
+                            );
+
+                            skyColorSwatch.style.backgroundColor = `rgb(${avgSR}, ${avgSG}, ${avgSB})`;
+                            seaColorSwatch.style.backgroundColor = `rgb(${avgMR}, ${avgMG}, ${avgMB})`;
+                            detectedTimeBadge.innerText = `${timeInfo.source} ${String(timeInfo.hour).padStart(2, '0')}:${String(timeInfo.minute).padStart(2, '0')}`;
+                            visionResultBar.classList.remove('hidden');
+
+                            if (!seaCheck.isSea) {
+                                lastScanMetrics = null;
+                                detectedSkyText.innerText = '判定対象外';
+                                detectedSeaText.innerText = '非海域画像';
+                                skyMetricsText.innerText = `輝度:${skyBrightness} / 青空率:${blueSkyRatio}%`;
+                                seaMetricsText.innerText = `水色成分不足 (彩度:${avgSeaSat}%)`;
+
+                                scanStatusLabel.className = 'text-xs font-bold text-rose-400 flex items-center justify-center gap-1.5';
+                                scanStatusLabel.innerHTML = '<i class="fa-solid fa-circle-xmark"></i> 海以外の写真が選択されました（タップで変更）';
+
+                                autoBadge.classList.add('hidden');
+                                resultSection.classList.add('hidden');
+                                nonSeaReasonText.innerText = seaCheck.reason;
+                                nonSeaAlertCard.classList.remove('hidden');
+                                nonSeaAlertCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                return;
+                            }
+
+                            nonSeaAlertCard.classList.add('hidden');
+                            scanStatusLabel.className = 'text-xs font-bold text-emerald-400 flex items-center justify-center gap-1.5';
+                            scanStatusLabel.innerHTML = `<i class="fa-solid fa-circle-check"></i> 精密解析完了（水平線 ${horizonPercent}% 検出）`;
+
+                            // 4. 時刻×空の色相による「天候・時間帯」精密判定
+                            const timeFloat = timeInfo.hour + timeInfo.minute / 60;
+                            const isNightTime = (timeFloat >= 19.5 || timeFloat < 4.5);
+                            const isDawnWindow = (timeFloat >= 4.5 && timeFloat <= 7.2);
+                            const isDuskWindow = (timeFloat >= 16.2 && timeFloat < 19.5);
+
+                            let detectedWeather = 'clear_day';
+                            let skyLabel = '快晴・日中';
+
+                            if (skyBrightness < 58 || (isNightTime && skyBrightness < 95)) {
+                                detectedWeather = 'night';
+                                skyLabel = '夜間・暗所';
+                            } else if (sunsetRatio >= 18 || ((isDawnWindow || isDuskWindow) && (sunsetRatio >= 8 || skyBrightness < 155))) {
+                                detectedWeather = 'sunrise';
+                                skyLabel = isDawnWindow ? '朝マズメ（薄明）' : (isDuskWindow ? '夕マズメ（薄暮）' : 'マズメ光量');
+                            } else if (blueSkyRatio < 18 || skyStdDev > 36 || skyBrightness < 145) {
+                                detectedWeather = 'cloudy_day';
+                                skyLabel = blueSkyRatio < 10 ? '本曇り・ローライト' : '薄曇り・雲多め';
+                            } else {
+                                detectedWeather = 'clear_day';
+                                skyLabel = `快晴（青空率 ${blueSkyRatio}%）`;
+                            }
+
+                            // 5. 海面HSV色相分布による「海の澄度（3段階）」精密判定
+                            const clearRatio = clearBluePixels / mCount;
+                            const sasaRatio = sasaGreenPixels / mCount;
+                            const muddyRatio = muddyPixels / mCount;
+                            // 澄度スコア（0〜100%: 高いほど澄んでいる）
+                            const clarityScore = Math.max(0, Math.min(100, Math.round(
+                                (clearRatio * 100) + (sasaRatio * 45) - (muddyRatio * 60)
+                            )));
+
+                            let detectedWater = 'clear';
+                            let seaLabel = '澄み潮（クリア）';
+
+                            if (detectedWeather === 'night') {
+                                // 夜間は色彩が落ちるためRGBバランスで補助判定
+                                if (avgMG > avgMB + 8 || avgMR > avgMB + 6) {
+                                    detectedWater = 'turbid';
+                                    seaLabel = '濁り傾向（夜間）';
+                                } else {
+                                    detectedWater = 'clear';
+                                    seaLabel = '標準〜澄み（夜間）';
+                                }
+                            } else if (muddyRatio > 0.22 || clarityScore < 28 || (avgMG > avgMB + 10 && avgMR > avgMB + 4)) {
+                                detectedWater = 'turbid';
+                                seaLabel = `濁り潮（澄度 ${clarityScore}%）`;
+                            } else if (sasaRatio > 0.28 || (clarityScore >= 28 && clarityScore < 58)) {
+                                detectedWater = 'sasa';
+                                seaLabel = `笹濁り（澄度 ${clarityScore}%）`;
+                            } else {
+                                detectedWater = 'clear';
+                                seaLabel = `澄み潮（澄度 ${clarityScore}%）`;
+                            }
+
+                            lastScanMetrics = {
+                                skyBrightness,
+                                blueSkyRatio,
+                                clarityScore,
+                                skyLabel,
+                                seaLabel,
+                                timeStr: `${String(timeInfo.hour).padStart(2, '0')}:${String(timeInfo.minute).padStart(2, '0')}`
+                            };
+
+                            skyMetricsText.innerText = `青空:${blueSkyRatio}% / 輝度:${skyBrightness}`;
+                            seaMetricsText.innerText = `澄度:${clarityScore}% / 彩度:${avgSeaSat}%`;
+
+                            weatherSelect.value = detectedWeather;
+                            waterSelect.value = detectedWater;
+                            detectedSkyText.innerText = skyLabel;
+                            detectedSeaText.innerText = seaLabel;
+                            autoBadge.classList.remove('hidden');
+
+                            runEgiRecommendation(true);
+                        } catch (err) {
+                            console.warn('画像解析エラー:', err);
+                        }
+                    };
+                    img.src = event.target.result;
+                };
+                dataUrlReader.readAsDataURL(file);
+            };
+            bufferReader.readAsArrayBuffer(file);
+        });
+
+        // ==========================================
+        // 4. 最適エギ判定ロジック（3段階の海澄度 × 4段階の天候・時間帯）
+        // ==========================================
+        const btnRunRecommend = document.getElementById('btnRunRecommend');
+        const resultSection = document.getElementById('resultSection');
+        const resultSummaryBadge = document.getElementById('resultSummaryBadge');
+        const btnGoRecord = document.getElementById('btnGoRecord');
+
+        function runEgiRecommendation(isFromPhoto = false) {
+            const weather = weatherSelect.value;
+            const water = waterSelect.value;
+            const depth = depthSelect.value;
+
+            let color = 'ピンク / オレンジ系';
+            let tape = '赤テープ / ゴールド';
+            let size = '3.5号 (ノーマル)';
+            let appeal = '高アピール';
+            let advice = '';
+
+            if (weather === 'night') {
+                color = 'パープル / ブラック / 赤';
+                tape = '夜光 (グロー) / 赤テープ';
+                size = '3.5号 (ラトル仕様)';
+                appeal = 'シルエット＆発光重視';
+                advice = '夜間・暗所と判定しました。暗い海中で輪郭がくっきり出る濃色系や、グロー（夜光）の発光アピールでイカに存在を気づかせるセッティングが最適です。';
+            } else if (weather === 'sunrise') {
+                color = 'ピンク / オレンジマーブル';
+                tape = '赤テープ / ケイムラ';
+                size = '3.0号 〜 3.5号';
+                appeal = 'マズメ高活性向け';
+                advice = '朝夕マズメの時間帯・薄明光量を検出しました。イカの捕食スイッチが最も入りやすい時合いのため、視認性の高いピンクや赤テープでテンポよく探りましょう。';
+            } else if (water === 'turbid') {
+                color = 'オレンジ / チャート / ゴールド';
+                tape = 'ゴールド / マーブル';
+                size = '3.5号';
+                appeal = '強アピール（濁り潮対策）';
+                advice = '海の濁り度が高い（マッディ）状態です。水中での光透過率が低いため、強いフラッシングを放つ金テープや膨張色（オレンジ・チャート）でしっかりアピールしてください。';
+            } else if (water === 'sasa' || weather === 'cloudy_day') {
+                color = 'ピンク / オリーブ / アジ系';
+                tape = '金テープ / ケイムラ';
+                size = '3.0号 〜 3.5号';
+                appeal = 'バランス型（笹濁り・曇天）';
+                advice = '適度な笹濁りまたは曇天のローライト状況です。派手すぎず地味すぎない金テープや、紫外線発光のケイムラ下地を組み合わせることで最も安定した釣果が期待できます。';
+            } else {
+                color = 'ブルー / グリーン / リアルベイト';
+                tape = 'ケイムラ / クリアホロ';
+                size = '3.0号 〜 3.5号';
+                appeal = 'ナチュラル・スレ対策';
+                advice = '快晴かつ澄み潮（高透明度）と判定しました。太陽光がボトム付近まで届くため、警戒心を与えないナチュラルカラーや透け感のあるケイムラ下地が効果的です。';
+            }
+
+            if (depth === 'shallow') {
+                size = size.replace('3.5号', '3.0号') + ' [シャロー]';
+                advice += ' 浅場狙いのため、根掛かりを防ぐスローフォール（シャロータイプ）が有効です。';
+            } else if (depth === 'deep') {
+                size += ' [ディープ]';
+                advice += ' 深場や潮が速いポイントでは、ボトムをしっかり取れるディープモデルやシンカー追加がおすすめです。';
+            }
+
+            document.getElementById('outColor').innerText = color;
+            document.getElementById('outTape').innerText = tape;
+            document.getElementById('outSize').innerText = size;
+            document.getElementById('outAppeal').innerText = appeal;
+            document.getElementById('outAdvice').innerText = advice;
+
+            if (isFromPhoto && lastScanMetrics) {
+                resultSummaryBadge.innerText = `${lastScanMetrics.skyLabel} × ${lastScanMetrics.seaLabel}`;
+            } else {
+                resultSummaryBadge.innerText = '条件判定完了';
+            }
+
+            currentRecommendationText = `${color} (${tape}) ${size}`;
+            resultSection.classList.remove('hidden');
+            resultSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        btnRunRecommend.addEventListener('click', () => runEgiRecommendation(!!lastScanMetrics));
+        depthSelect.addEventListener('change', () => runEgiRecommendation(!!lastScanMetrics));
+        weatherSelect.addEventListener('change', () => runEgiRecommendation(false));
+        waterSelect.addEventListener('change', () => runEgiRecommendation(false));
+
+        btnGoRecord.addEventListener('click', () => {
+            if (currentRecommendationText) {
+                document.getElementById('inputUsedEgi').value = currentRecommendationText;
+            }
+            switchTab('database');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        // ==========================================
+        // 5. 釣果データベース（登録・一覧表示・削除・バックアップ）
+        // ==========================================
+        const catchRecordForm = document.getElementById('catchRecordForm');
+        const catchListContainer = document.getElementById('catchListContainer');
+        const dbCountBadge = document.getElementById('dbCountBadge');
+        const totalRecordLabel = document.getElementById('totalRecordLabel');
+        const saveToast = document.getElementById('saveToast');
+
+        async function saveDatabase() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(catchDatabase));
+            } catch (e) {
+                console.warn('localStorage保存制限:', e);
+            }
+            await saveToIndexedDB(catchDatabase);
+            updateBadges();
+        }
+
+        function updateBadges() {
+            const count = catchDatabase.length;
+            dbCountBadge.innerText = count;
+            totalRecordLabel.innerText = `全 ${count} 件`;
+        }
+
+        function escapeHTML(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function renderDatabaseList() {
+            updateBadges();
+
+            if (catchDatabase.length === 0) {
+                catchListContainer.innerHTML = `
+                    <div class="text-center py-8 bg-slate-950 rounded-xl border border-slate-800 text-slate-500">
+                        <i class="fa-solid fa-inbox text-2xl mb-2 block opacity-50"></i>
+                        <p class="text-xs">記録された釣果はまだありません</p>
+                    </div>
+                `;
+                return;
+            }
+
+            catchListContainer.innerHTML = catchDatabase.map((item) => `
+                <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex items-start justify-between gap-2">
+                    <div class="space-y-1.5 flex-1">
+                        <div class="flex items-center flex-wrap gap-1.5">
+                            <span class="text-xs font-black text-white flex items-center gap-1">
+                                <i class="fa-solid fa-location-dot text-cyan-400"></i> ${escapeHTML(item.spot)}
+                            </span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-950 text-cyan-300 border border-cyan-800/60">
+                                🌊 ${escapeHTML(item.tide)}
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-3 text-xs">
+                            <span class="text-slate-300">
+                                胴長: <strong class="text-amber-400 text-sm font-black">${escapeHTML(item.size)} cm</strong>
+                            </span>
+                            <span class="text-[10px] text-slate-500">${escapeHTML(item.date)}</span>
+                        </div>
+                        ${item.egi ? `<p class="text-[11px] text-slate-400 bg-slate-900 px-2 py-1 rounded border border-slate-800/80">🎣 ${escapeHTML(item.egi)}</p>` : ''}
+                    </div>
+                    <button type="button" data-id="${item.id}" class="btn-delete-log tap-active p-2.5 text-slate-500 hover:text-rose-400 bg-slate-900 rounded-lg border border-slate-800" title="削除">
+                        <i class="fa-solid fa-trash-can text-xs pointer-events-none"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            document.querySelectorAll('.btn-delete-log').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const targetId = Number(e.currentTarget.getAttribute('data-id'));
+                    catchDatabase = catchDatabase.filter(entry => entry.id !== targetId);
+                    await saveDatabase();
+                    renderDatabaseList();
+                });
+            });
+        }
+
+        catchRecordForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const spot = document.getElementById('inputSpot').value.trim();
+            const size = document.getElementById('inputSquidSize').value.trim();
+            const tide = document.getElementById('inputTide').value;
+            const egi = document.getElementById('inputUsedEgi').value.trim();
+
+            if (!spot || !size) return;
+
+            const now = new Date();
+            const formattedDate = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+            const newRecord = {
+                id: Date.now(),
+                spot,
+                size,
+                tide,
+                egi,
+                date: formattedDate
+            };
+
+            catchDatabase.unshift(newRecord);
+            await saveDatabase();
+            renderDatabaseList();
+
+            document.getElementById('inputSpot').value = '';
+            document.getElementById('inputSquidSize').value = '';
+            saveToast.classList.remove('hidden');
+            setTimeout(() => {
+                saveToast.classList.add('hidden');
+            }, 2500);
+        });
+
+        // バックアップ＆復元処理
+        const btnExportBackup = document.getElementById('btnExportBackup');
+        const btnToggleRestore = document.getElementById('btnToggleRestore');
+        const restorePanel = document.getElementById('restorePanel');
+        const restoreTextarea = document.getElementById('restoreTextarea');
+        const btnExecuteRestore = document.getElementById('btnExecuteRestore');
+        const backupStatusMsg = document.getElementById('backupStatusMsg');
+
+        function showBackupStatus(msg, isError = false) {
+            backupStatusMsg.innerText = msg;
+            backupStatusMsg.className = isError
+                ? 'p-2 rounded-xl bg-rose-950/80 border border-rose-500/50 text-rose-300 text-[11px] font-bold text-center'
+                : 'p-2 rounded-xl bg-slate-950 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold text-center';
+            backupStatusMsg.classList.remove('hidden');
+            setTimeout(() => {
+                backupStatusMsg.classList.add('hidden');
+            }, 3000);
+        }
+
+        btnExportBackup.addEventListener('click', () => {
+            if (catchDatabase.length === 0) {
+                showBackupStatus('コピーする記録データがまだありません', true);
+                return;
+            }
+            const jsonText = JSON.stringify(catchDatabase);
+            const tempInput = document.createElement('textarea');
+            tempInput.value = jsonText;
+            tempInput.style.position = 'fixed';
+            tempInput.style.opacity = '0';
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                showBackupStatus(`全 ${catchDatabase.length} 件のデータをクリップボードにコピーしました！`);
+            } catch (err) {
+                restorePanel.classList.remove('hidden');
+                restoreTextarea.value = jsonText;
+                showBackupStatus('下の枠に表示されたテキストをコピーしてください');
+            }
+            document.body.removeChild(tempInput);
+        });
+
+        btnToggleRestore.addEventListener('click', () => {
+            restorePanel.classList.toggle('hidden');
+        });
+
+        btnExecuteRestore.addEventListener('click', async () => {
+            const rawText = restoreTextarea.value.trim();
+            if (!rawText) {
+                showBackupStatus('復元するJSONデータを貼り付けてください', true);
+                return;
+            }
+            try {
+                const parsed = JSON.parse(rawText);
+                if (!Array.isArray(parsed)) {
+                    throw new Error('配列形式ではありません');
+                }
+                const validRecords = parsed.filter(item => item && item.spot && item.size).map((item, idx) => ({
+                    id: Number(item.id) || (Date.now() + idx),
+                    spot: String(item.spot),
+                    size: String(item.size),
+                    tide: String(item.tide || '中潮'),
+                    egi: String(item.egi || ''),
+                    date: String(item.date || '')
+                }));
+
+                catchDatabase = validRecords;
+                await saveDatabase();
+                renderDatabaseList();
+                restoreTextarea.value = '';
+                restorePanel.classList.add('hidden');
+                showBackupStatus(`全 ${catchDatabase.length} 件の釣果データを復元しました！`);
+            } catch (err) {
+                showBackupStatus('データ形式が正しくありません。コピーした文字列を確認してください', true);
+            }
+        });
+
+        // 起動時の永続データ読み込み実行
+        initializePersistentStorage();
+    </script>
+</body>
+</html>
