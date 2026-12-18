@@ -35,7 +35,7 @@
                 </div>
             </div>
             <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800/80">
-                PRECISION V2
+                PRECISION V2.1
             </span>
         </div>
     </header>
@@ -541,13 +541,13 @@
                 if (view.getUint16(0, false) === 0xFFD8) {
                     let offset = 2;
                     const length = view.byteLength;
-                    while (offset < length) {
-                        if (view.getUint16(offset + 2, false) <= 8) break;
+                    while (offset + 4 < length) {
+                        const segLen = view.getUint16(offset + 2, false);
+                        if (segLen <= 8) break;
                         const marker = view.getUint16(offset, false);
                         offset += 2;
                         if (marker === 0xFFE1) {
-                            // Exif ASCII文字列から "YYYY:MM:DD HH:MM:SS" を探索
-                            const segmentEnd = Math.min(offset + view.getUint16(offset, false), length);
+                            const segmentEnd = Math.min(offset + segLen, length);
                             let asciiStr = '';
                             for (let i = offset; i < segmentEnd; i++) {
                                 const code = view.getUint8(i);
@@ -570,7 +570,7 @@
                         } else if ((marker & 0xFF00) !== 0xFF00) {
                             break;
                         } else {
-                            offset += view.getUint16(offset, false);
+                            offset += segLen;
                         }
                     }
                 }
@@ -632,7 +632,6 @@
                 const diffR = Math.abs(upper.r - lower.r);
                 const diffG = Math.abs(upper.g - lower.g);
                 const diffB = Math.abs(upper.b - lower.b);
-                // 水平線は特に赤・青のコントラスト変化が大きい
                 const gradient = diffR * 1.1 + diffG * 0.8 + diffB * 1.2;
                 if (gradient > maxGradient) {
                     maxGradient = gradient;
@@ -656,17 +655,14 @@
                 const b = seaData[i + 2];
                 const hsv = rgbToHsv(r, g, b);
 
-                // 海・水辺の色相範囲（シアン〜ブルー: 155°〜245°、または笹濁りグリーン: 85°〜155°）
                 const isWaterHue = (hsv.h >= 150 && hsv.h <= 250 && hsv.s >= 8) ||
                                    (hsv.h >= 80 && hsv.h < 150 && hsv.s >= 10 && b >= r - 15);
-                // 夜間や曇天の暗い水面（低彩度・低明度だが青緑成分が残る）
                 const isDarkWater = (hsv.v < 35 && b >= r - 5 && g >= r - 5);
 
                 if (isWaterHue || isDarkWater) {
                     waterLikePixels++;
                 }
 
-                // 室内・肌色・食べ物・アスファルト茶系などの暖色判定
                 if ((hsv.h < 55 || hsv.h > 320) && hsv.s > 22 && hsv.v > 20) {
                     warmNonSeaPixels++;
                 }
@@ -717,7 +713,6 @@
             const file = e.target.files[0];
             if (!file) return;
 
-            // Exif撮影時刻解析用にArrayBufferも並行読み込み
             const bufferReader = new FileReader();
             bufferReader.onload = (bufEvent) => {
                 const timeInfo = extractPhotoTimestamp(file, bufEvent.target.result);
@@ -760,16 +755,13 @@
                                 sR += r; sG += g; sB += b;
                                 const lum = r * 0.299 + g * 0.587 + b * 0.114;
                                 skyLums.push(lum);
-                                // 夜空の中の局所的な月・月明かり（高輝度ピクセル）をカウント
                                 if (lum > 185) {
                                     moonBrightPixels++;
                                 }
                                 const hsv = rgbToHsv(r, g, b);
-                                // 青空ピクセル（色相185°〜235°、彩度18%以上）
                                 if (hsv.h >= 185 && hsv.h <= 238 && hsv.s >= 18 && hsv.v >= 35) {
                                     blueSkyPixels++;
                                 }
-                                // 朝焼け・夕焼けピクセル（色相0°〜48°または330°〜360°、彩度20%以上）
                                 if ((hsv.h <= 48 || hsv.h >= 330) && hsv.s >= 20) {
                                     orangeSunsetPixels++;
                                 }
@@ -779,9 +771,15 @@
                             const avgSG = Math.round(sG / sCount);
                             const avgSB = Math.round(sB / sCount);
                             const skyBrightness = Math.round(skyLums.reduce((a, b) => a + b, 0) / sCount);
+                            // 空の明るさの標準偏差（雲のムラ）を算出
+                            const skyVariance = skyLums.reduce((acc, lum) => acc + Math.pow(lum - skyBrightness, 2), 0) / sCount;
+                            const skyStdDev = Math.sqrt(skyVariance);
+
                             const blueSkyRatio = Math.round((blueSkyPixels / sCount) * 100);
                             const sunsetRatio = Math.round((orangeSunsetPixels / sCount) * 100);
                             const moonBrightRatio = (moonBrightPixels / sCount) * 100;
+
+                            // 3. 海エリア（水平線少し下〜下端まで）の精密解析
                             const seaStartY = Math.min(h - 15, horizonY + 3);
                             const seaData = ctx.getImageData(0, seaStartY, w, h - seaStartY).data;
                             let mR = 0, mG = 0, mB = 0;
@@ -796,16 +794,11 @@
                                 const hsv = rgbToHsv(r, g, b);
                                 totalSeaSat += hsv.s;
 
-                                // 澄み潮（深い青〜コバルトブルー: 色相185°〜245°）
                                 if (hsv.h >= 185 && hsv.h <= 245 && hsv.s >= 14) {
                                     clearBluePixels++;
-                                }
-                                // 笹濁り（エメラルドグリーン〜青緑: 色相140°〜185°）
-                                else if (hsv.h >= 135 && hsv.h < 185 && hsv.s >= 12) {
+                                } else if (hsv.h >= 135 && hsv.h < 185 && hsv.s >= 12) {
                                     sasaGreenPixels++;
-                                }
-                                // 濁り潮（黄緑〜茶褐色: 色相35°〜135°）
-                                else if (hsv.h >= 35 && hsv.h < 135 && hsv.s >= 10) {
+                                } else if (hsv.h >= 35 && hsv.h < 135 && hsv.s >= 10) {
                                     muddyPixels++;
                                 }
                             }
@@ -872,11 +865,10 @@
                                 skyLabel = `快晴（青空率 ${blueSkyRatio}%）`;
                             }
 
-                            // 5. 海面HSV色相分布による「海の澄度（3段階）」精密判定
+                            // 5. 海面HSV色相分布による「海の澄度（3段階）」または「月齢（夜間）」精密判定
                             const clearRatio = clearBluePixels / mCount;
                             const sasaRatio = sasaGreenPixels / mCount;
                             const muddyRatio = muddyPixels / mCount;
-                            // 澄度スコア（0〜100%: 高いほど澄んでいる）
                             const clarityScore = Math.max(0, Math.min(100, Math.round(
                                 (clearRatio * 100) + (sasaRatio * 45) - (muddyRatio * 60)
                             )));
@@ -886,7 +878,6 @@
                             let seaMetricDisplay = `澄度:${clarityScore}% / 彩度:${avgSeaSat}%`;
 
                             if (detectedWeather === 'night') {
-                                // 夜間は澄度判定ではなく「月齢＋写真内の月明かり」で自動判定
                                 const moon = calculateMoonPhase(timeInfo.year, timeInfo.month, timeInfo.day);
                                 const hasVisibleMoon = moonBrightRatio >= 0.4;
 
@@ -923,8 +914,21 @@
                                 timeStr: `${String(timeInfo.hour).padStart(2, '0')}:${String(timeInfo.minute).padStart(2, '0')}`
                             };
 
+                            // UIに解析結果を反映し、自動で推奨エギ判定を実行
+                            detectedSkyText.innerText = skyLabel;
+                            detectedSeaText.innerText = seaLabel;
                             skyMetricsText.innerText = `青空:${blueSkyRatio}% / 輝度:${skyBrightness}`;
                             seaMetricsText.innerText = seaMetricDisplay;
+
+                            weatherSelect.value = detectedWeather;
+                            waterSelect.value = detectedWater;
+                            autoBadge.classList.remove('hidden');
+
+                            runEgiRecommendation(true);
+                        } catch (err) {
+                            console.error('画像解析エラー:', err);
+                            scanStatusLabel.className = 'text-xs font-bold text-rose-400 flex items-center justify-center gap-1.5';
+                            scanStatusLabel.innerHTML = '<i class="fa-solid fa-circle-xmark"></i> 解析中にエラーが発生しました。別の写真でお試しください';
                         }
                     };
                     img.src = event.target.result;
