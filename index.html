@@ -238,12 +238,15 @@
 
                     <div>
                         <label for="waterSelect" class="block text-[11px] font-semibold text-slate-400 mb-1">
-                            海の澄度・水質（自動反映）
+                            海の澄度・月明かり（自動反映）
                         </label>
                         <select id="waterSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-cyan-400">
                             <option value="clear">💎 澄み潮（クリア）</option>
                             <option value="sasa">🌿 笹濁り（やや濁り）</option>
                             <option value="turbid">🌊 濁り潮（マッディ）</option>
+                            <option value="moon_new">🌑 闇夜（新月・月なし）</option>
+                            <option value="moon_half">🌓 中月（半月・薄明かり）</option>
+                            <option value="moon_full">🌕 月夜（満月・月出あり）</option>
                         </select>
                     </div>
                 </div>
@@ -555,6 +558,9 @@
                             const match = asciiStr.match(/(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
                             if (match) {
                                 return {
+                                    year: parseInt(match[1], 10),
+                                    month: parseInt(match[2], 10),
+                                    day: parseInt(match[3], 10),
                                     hour: parseInt(match[4], 10),
                                     minute: parseInt(match[5], 10),
                                     source: 'Exif撮影時刻'
@@ -574,10 +580,31 @@
 
             const fallbackDate = file.lastModified ? new Date(file.lastModified) : new Date();
             return {
+                year: fallbackDate.getFullYear(),
+                month: fallbackDate.getMonth() + 1,
+                day: fallbackDate.getDate(),
                 hour: fallbackDate.getHours(),
                 minute: fallbackDate.getMinutes(),
                 source: 'ファイル時刻'
             };
+        }
+
+        // 年月日からおおよその月齢（0.0〜29.5）と新月/満月区分を算出
+        function calculateMoonPhase(year, month, day) {
+            const refNewMoonMs = Date.UTC(2000, 0, 6, 18, 14, 0);
+            const targetMs = Date.UTC(year, month - 1, day, 21, 0, 0);
+            const synodicMonthDays = 29.53058867;
+            const daysSinceRef = (targetMs - refNewMoonMs) / (1000 * 60 * 60 * 24);
+            let age = daysSinceRef % synodicMonthDays;
+            if (age < 0) age += synodicMonthDays;
+
+            if (age < 4.5 || age > 25.0) {
+                return { age: Number(age.toFixed(1)), type: 'moon_new', label: '新月回り（闇夜）' };
+            } else if (age >= 11.0 && age <= 18.5) {
+                return { age: Number(age.toFixed(1)), type: 'moon_full', label: '満月回り（月夜）' };
+            } else {
+                return { age: Number(age.toFixed(1)), type: 'moon_half', label: '半月前後（中月）' };
+            }
         }
 
         // 水平線（空と海の境界Y座標: 20%〜65%の範囲で色差が最大の行）を自動検出
@@ -725,6 +752,7 @@
                             let sR = 0, sG = 0, sB = 0;
                             let blueSkyPixels = 0;
                             let orangeSunsetPixels = 0;
+                            let moonBrightPixels = 0;
                             const skyLums = [];
 
                             for (let i = 0; i < skyData.length; i += 4) {
@@ -732,6 +760,10 @@
                                 sR += r; sG += g; sB += b;
                                 const lum = r * 0.299 + g * 0.587 + b * 0.114;
                                 skyLums.push(lum);
+                                // 夜空の中の局所的な月・月明かり（高輝度ピクセル）をカウント
+                                if (lum > 185) {
+                                    moonBrightPixels++;
+                                }
                                 const hsv = rgbToHsv(r, g, b);
                                 // 青空ピクセル（色相185°〜235°、彩度18%以上）
                                 if (hsv.h >= 185 && hsv.h <= 238 && hsv.s >= 18 && hsv.v >= 35) {
@@ -749,12 +781,7 @@
                             const skyBrightness = Math.round(skyLums.reduce((a, b) => a + b, 0) / sCount);
                             const blueSkyRatio = Math.round((blueSkyPixels / sCount) * 100);
                             const sunsetRatio = Math.round((orangeSunsetPixels / sCount) * 100);
-
-                            // 空の輝度標準偏差（雲のムラ・コントラスト）
-                            const skyVariance = skyLums.reduce((acc, v) => acc + Math.pow(v - skyBrightness, 2), 0) / sCount;
-                            const skyStdDev = Math.round(Math.sqrt(skyVariance));
-
-                            // 3. 海エリア（水平線少し下〜下端まで）の精密解析
+                            const moonBrightRatio = (moonBrightPixels / sCount) * 100;
                             const seaStartY = Math.min(h - 15, horizonY + 3);
                             const seaData = ctx.getImageData(0, seaStartY, w, h - seaStartY).data;
                             let mR = 0, mG = 0, mB = 0;
@@ -856,15 +883,25 @@
 
                             let detectedWater = 'clear';
                             let seaLabel = '澄み潮（クリア）';
+                            let seaMetricDisplay = `澄度:${clarityScore}% / 彩度:${avgSeaSat}%`;
 
                             if (detectedWeather === 'night') {
-                                // 夜間は色彩が落ちるためRGBバランスで補助判定
-                                if (avgMG > avgMB + 8 || avgMR > avgMB + 6) {
-                                    detectedWater = 'turbid';
-                                    seaLabel = '濁り傾向（夜間）';
+                                // 夜間は澄度判定ではなく「月齢＋写真内の月明かり」で自動判定
+                                const moon = calculateMoonPhase(timeInfo.year, timeInfo.month, timeInfo.day);
+                                const hasVisibleMoon = moonBrightRatio >= 0.4;
+
+                                if (moon.type === 'moon_full' || (hasVisibleMoon && moon.type !== 'moon_new')) {
+                                    detectedWater = 'moon_full';
+                                    seaLabel = hasVisibleMoon ? `月出あり（月齢${moon.age}）` : `${moon.label}（月齢${moon.age}）`;
+                                    seaMetricDisplay = hasVisibleMoon ? `月明かり検出 / 月齢:${moon.age}` : `月齢:${moon.age} (満月圏)`;
+                                } else if (moon.type === 'moon_new' && !hasVisibleMoon) {
+                                    detectedWater = 'moon_new';
+                                    seaLabel = `新月・闇夜（月齢${moon.age}）`;
+                                    seaMetricDisplay = `月光なし / 月齢:${moon.age}`;
                                 } else {
-                                    detectedWater = 'clear';
-                                    seaLabel = '標準〜澄み（夜間）';
+                                    detectedWater = 'moon_half';
+                                    seaLabel = hasVisibleMoon ? `薄月あり（月齢${moon.age}）` : `${moon.label}（月齢${moon.age}）`;
+                                    seaMetricDisplay = `月齢:${moon.age} (中月圏)`;
                                 }
                             } else if (muddyRatio > 0.22 || clarityScore < 28 || (avgMG > avgMB + 10 && avgMR > avgMB + 4)) {
                                 detectedWater = 'turbid';
@@ -887,17 +924,7 @@
                             };
 
                             skyMetricsText.innerText = `青空:${blueSkyRatio}% / 輝度:${skyBrightness}`;
-                            seaMetricsText.innerText = `澄度:${clarityScore}% / 彩度:${avgSeaSat}%`;
-
-                            weatherSelect.value = detectedWeather;
-                            waterSelect.value = detectedWater;
-                            detectedSkyText.innerText = skyLabel;
-                            detectedSeaText.innerText = seaLabel;
-                            autoBadge.classList.remove('hidden');
-
-                            runEgiRecommendation(true);
-                        } catch (err) {
-                            console.warn('画像解析エラー:', err);
+                            seaMetricsText.innerText = seaMetricDisplay;
                         }
                     };
                     img.src = event.target.result;
@@ -927,11 +954,25 @@
             let advice = '';
 
             if (weather === 'night') {
-                color = 'パープル / ブラック / 赤';
-                tape = '夜光 (グロー) / 赤テープ';
-                size = '3.5号 (ラトル仕様)';
-                appeal = 'シルエット＆発光重視';
-                advice = '夜間・暗所と判定しました。暗い海中で輪郭がくっきり出る濃色系や、グロー（夜光）の発光アピールでイカに存在を気づかせるセッティングが最適です。';
+                if (water === 'moon_full') {
+                    color = 'クリア / ケイムラ / リアル系';
+                    tape = 'ケイムラ / ホロ / 銀テープ';
+                    size = '3.0号 〜 3.5号';
+                    appeal = '月夜ナチュラル重視';
+                    advice = '月が出ている月夜（満月圏）と判定しました。月明かりで海中が意外と明るいため、強すぎる夜光よりも自然なケイムラや銀・クリア系でシルエットを抑えるのが効果的です。';
+                } else if (water === 'moon_half') {
+                    color = 'ピンク / オレンジ / 紫系';
+                    tape = '赤テープ / マーブル';
+                    size = '3.5号';
+                    appeal = '中月バランス型';
+                    advice = '半月前後（薄明かり）と判定しました。常夜灯付近なら赤テープやピンク、影になる暗いエリアなら紫系など、光量に合わせて使い分けるのがおすすめです。';
+                } else {
+                    color = 'パープル / ブラック / 赤';
+                    tape = '夜光 (グロー) / 赤テープ';
+                    size = '3.5号 (ラトル仕様)';
+                    appeal = '闇夜シルエット＆発光';
+                    advice = '新月・闇夜（月なし）と判定しました。海中に光が届かないため、暗い水中で輪郭がくっきり出る黒・紫系や、夜光（グロー）の発光・ラトル音で存在を気づかせるセッティングが最適です。';
+                }
             } else if (weather === 'sunrise') {
                 color = 'ピンク / オレンジマーブル';
                 tape = '赤テープ / ケイムラ';
